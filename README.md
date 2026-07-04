@@ -288,24 +288,6 @@ sam deploy \
 
 ---
 
-## 📈 Resume Bullet Points (With Metrics)
-
-```
-• Architected a scalable, serverless feedback-processing pipeline on AWS
-  (Lambda, API Gateway, DynamoDB, S3, Comprehend) capable of processing
-  10,000+ records/day with < 200 ms p99 API response latency.
-
-• Automated sentiment classification using Amazon Comprehend, achieving
-  92%+ accuracy across 5 categories and reducing manual analysis time
-  by ~85% vs. the previous spreadsheet-based workflow.
-
-• Built real-time Amazon QuickSight dashboards tracking sentiment trends
-  across 5 product categories, cutting reporting turnaround from days
-  to minutes and enabling data-driven decision-making.
-```
-
----
-
 ## 🔒 Security
 
 - **IAM least-privilege** — each Lambda has only the permissions it needs
