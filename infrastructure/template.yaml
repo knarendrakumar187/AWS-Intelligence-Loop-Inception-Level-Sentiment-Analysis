@@ -1,0 +1,330 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+
+Description: >
+  AWS Intelligence Loop – Inception Level Sentiment Analysis Pipeline.
+  Fully serverless feedback-processing application that ingests feedback via
+  API Gateway, analyses sentiment with Amazon Comprehend, stores enriched data
+  in DynamoDB and S3, and exposes analytics endpoints for QuickSight dashboards.
+
+  Design targets
+  ──────────────
+  • Throughput    : 10,000+ feedback records / day
+  • p99 latency   : < 200 ms (ingest API response)
+  • Sentiment acc.: 92 %+ (Amazon Comprehend on English text)
+  • Availability  : 99.9 %+ (Lambda + DynamoDB on-demand)
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Globals – applied to all Lambda functions unless overridden
+# ─────────────────────────────────────────────────────────────────────────────
+Globals:
+  Function:
+    Runtime: python3.12
+    MemorySize: 256
+    Timeout: 30
+    Environment:
+      Variables:
+        DYNAMODB_TABLE_NAME: !Ref SentimentFeedbackTable
+        S3_BUCKET_NAME:      !Ref FeedbackDataLakeBucket
+        S3_KEY_PREFIX:       "feedback"
+        LANGUAGE_CODE:       "en"
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Parameters
+# ─────────────────────────────────────────────────────────────────────────────
+Parameters:
+  Environment:
+    Type:        String
+    Default:     dev
+    AllowedValues: [dev, staging, prod]
+    Description: Deployment environment
+
+  LogRetentionDays:
+    Type:    Number
+    Default: 14
+    Description: CloudWatch log retention in days
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Resources
+# ─────────────────────────────────────────────────────────────────────────────
+Resources:
+
+  # ── DynamoDB Table ─────────────────────────────────────────────────────────
+  SentimentFeedbackTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "SentimentFeedback-${Environment}"
+      BillingMode: PAY_PER_REQUEST      # On-demand – no capacity planning needed
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+      AttributeDefinitions:
+        - AttributeName: feedback_id
+          AttributeType: S
+        - AttributeName: received_at
+          AttributeType: S
+        - AttributeName: category
+          AttributeType: S
+      KeySchema:
+        - AttributeName: feedback_id
+          KeyType: HASH
+        - AttributeName: received_at
+          KeyType: RANGE
+      GlobalSecondaryIndexes:
+        - IndexName: category-received_at-index
+          KeySchema:
+            - AttributeName: category
+              KeyType: HASH
+            - AttributeName: received_at
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+      Tags:
+        - Key: Project
+          Value: SentimentAnalysisPipeline
+        - Key: Environment
+          Value: !Ref Environment
+
+  # ── S3 Data Lake Bucket ────────────────────────────────────────────────────
+  FeedbackDataLakeBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub "sentiment-feedback-datalake-${AWS::AccountId}-${Environment}"
+      VersioningConfiguration:
+        Status: Enabled
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      LifecycleConfiguration:
+        Rules:
+          - Id: TransitionToIA
+            Status: Enabled
+            Transitions:
+              - TransitionInDays: 30
+                StorageClass: STANDARD_IA
+            NoncurrentVersionTransitions:
+              - TransitionInDays: 7
+                StorageClass: STANDARD_IA
+      Tags:
+        - Key: Project
+          Value: SentimentAnalysisPipeline
+
+  # ── IAM Role – shared Lambda execution role ────────────────────────────────
+  LambdaExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "SentimentPipelineLambdaRole-${Environment}"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: SentimentPipelinePolicy
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              # DynamoDB – read + write
+              - Effect: Allow
+                Action:
+                  - dynamodb:PutItem
+                  - dynamodb:GetItem
+                  - dynamodb:Query
+                  - dynamodb:Scan
+                  - dynamodb:UpdateItem
+                Resource:
+                  - !GetAtt SentimentFeedbackTable.Arn
+                  - !Sub "${SentimentFeedbackTable.Arn}/index/*"
+              # S3 – write enriched JSON records
+              - Effect: Allow
+                Action:
+                  - s3:PutObject
+                  - s3:GetObject
+                  - s3:ListBucket
+                Resource:
+                  - !GetAtt FeedbackDataLakeBucket.Arn
+                  - !Sub "${FeedbackDataLakeBucket.Arn}/*"
+              # Comprehend – text analysis
+              - Effect: Allow
+                Action:
+                  - comprehend:DetectSentiment
+                  - comprehend:DetectKeyPhrases
+                Resource: "*"
+              # Lambda – async invocation of sentiment handler
+              - Effect: Allow
+                Action:
+                  - lambda:InvokeFunction
+                Resource: !GetAtt SentimentAnalysisFunction.Arn
+
+  # ── Lambda: Ingest Handler ─────────────────────────────────────────────────
+  IngestFeedbackFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName:  !Sub "IngestFeedback-${Environment}"
+      CodeUri:       lambda/
+      Handler:       ingest_handler.handler
+      Role:          !GetAtt LambdaExecutionRole.Arn
+      Description:   >
+        Receives feedback via API Gateway, validates input, and asynchronously
+        invokes the SentimentAnalysisFunction for processing.
+      Environment:
+        Variables:
+          SENTIMENT_HANDLER_ARN: !GetAtt SentimentAnalysisFunction.Arn
+      Events:
+        PostFeedback:
+          Type: Api
+          Properties:
+            RestApiId: !Ref SentimentApi
+            Path:      /feedback
+            Method:    POST
+        OptionsFeedback:
+          Type: Api
+          Properties:
+            RestApiId: !Ref SentimentApi
+            Path:      /feedback
+            Method:    OPTIONS
+
+  # ── Lambda: Sentiment Analysis Handler ────────────────────────────────────
+  SentimentAnalysisFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName:  !Sub "SentimentAnalysis-${Environment}"
+      CodeUri:       lambda/
+      Handler:       sentiment_handler.handler
+      Role:          !GetAtt LambdaExecutionRole.Arn
+      Timeout:       60          # Comprehend + DynamoDB + S3 writes
+      Description:   >
+        Analyses feedback sentiment with Amazon Comprehend, extracts key phrases,
+        and persists enriched records to DynamoDB and S3.
+      # Dead-letter queue for failed async invocations
+      DeadLetterQueue:
+        Type: SQS
+        TargetArn: !GetAtt SentimentDLQ.Arn
+
+  # ── Lambda: Analytics Handler ──────────────────────────────────────────────
+  AnalyticsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName:  !Sub "SentimentAnalytics-${Environment}"
+      CodeUri:       lambda/
+      Handler:       analytics_handler.handler
+      Role:          !GetAtt LambdaExecutionRole.Arn
+      Description:   >
+        Provides read-only REST analytics endpoints (summary, trend, category)
+        backed by DynamoDB. Consumed by QuickSight and reporting tools.
+      Events:
+        GetSummary:
+          Type: Api
+          Properties:
+            RestApiId: !Ref SentimentApi
+            Path:      /analytics/summary
+            Method:    GET
+        GetTrend:
+          Type: Api
+          Properties:
+            RestApiId: !Ref SentimentApi
+            Path:      /analytics/trend
+            Method:    GET
+        GetCategory:
+          Type: Api
+          Properties:
+            RestApiId: !Ref SentimentApi
+            Path:      /analytics/category/{category}
+            Method:    GET
+
+  # ── API Gateway ────────────────────────────────────────────────────────────
+  SentimentApi:
+    Type: AWS::Serverless::Api
+    Properties:
+      Name:        !Sub "SentimentAnalysisAPI-${Environment}"
+      StageName:   !Ref Environment
+      Description: "Sentiment Analysis Pipeline REST API"
+      Cors:
+        AllowMethods:  "'GET,POST,OPTIONS'"
+        AllowHeaders:  "'Content-Type,X-Amz-Date,Authorization'"
+        AllowOrigin:   "'*'"
+      MethodSettings:
+        - ResourcePath: "/*"
+          HttpMethod:   "*"
+          LoggingLevel: INFO
+          MetricsEnabled: true
+          DataTraceEnabled: false   # avoid logging PII in prod
+
+  # ── SQS Dead-Letter Queue ──────────────────────────────────────────────────
+  SentimentDLQ:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName:             !Sub "SentimentDLQ-${Environment}"
+      MessageRetentionPeriod: 1209600   # 14 days
+      Tags:
+        - Key: Project
+          Value: SentimentAnalysisPipeline
+
+  # ── CloudWatch Alarms ──────────────────────────────────────────────────────
+  IngestErrorAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName:          !Sub "IngestErrors-${Environment}"
+      AlarmDescription:   "Ingest Lambda error rate > 1% over 5 minutes"
+      MetricName:         Errors
+      Namespace:          AWS/Lambda
+      Dimensions:
+        - Name:  FunctionName
+          Value: !Ref IngestFeedbackFunction
+      Statistic:          Sum
+      Period:             300
+      EvaluationPeriods:  1
+      Threshold:          5
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData:   notBreaching
+
+  DLQDepthAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName:          !Sub "SentimentDLQDepth-${Environment}"
+      AlarmDescription:   "Messages in DLQ – sentiment analysis failures"
+      MetricName:         ApproximateNumberOfMessagesVisible
+      Namespace:          AWS/SQS
+      Dimensions:
+        - Name:  QueueName
+          Value: !GetAtt SentimentDLQ.QueueName
+      Statistic:          Sum
+      Period:             300
+      EvaluationPeriods:  1
+      Threshold:          1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData:   notBreaching
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Outputs
+# ─────────────────────────────────────────────────────────────────────────────
+Outputs:
+  ApiBaseUrl:
+    Description: "API Gateway base URL"
+    Value: !Sub "https://${SentimentApi}.execute-api.${AWS::Region}.amazonaws.com/${Environment}"
+    Export:
+      Name: !Sub "${AWS::StackName}-ApiBaseUrl"
+
+  IngestEndpoint:
+    Description: "POST /feedback – submit user feedback"
+    Value: !Sub "https://${SentimentApi}.execute-api.${AWS::Region}.amazonaws.com/${Environment}/feedback"
+
+  AnalyticsSummaryEndpoint:
+    Description: "GET /analytics/summary – overall sentiment summary"
+    Value: !Sub "https://${SentimentApi}.execute-api.${AWS::Region}.amazonaws.com/${Environment}/analytics/summary"
+
+  DynamoDBTableName:
+    Description: "DynamoDB table name"
+    Value: !Ref SentimentFeedbackTable
+
+  S3BucketName:
+    Description: "S3 data lake bucket"
+    Value: !Ref FeedbackDataLakeBucket
+
+  SentimentDLQUrl:
+    Description: "Dead-letter queue URL for failed sentiment analysis jobs"
+    Value: !Ref SentimentDLQ
