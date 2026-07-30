@@ -7,7 +7,7 @@ Purpose:
     ingest_handler), calls Amazon Comprehend for sentiment classification
     and key-phrase extraction, then persists the fully-enriched record to:
         • Amazon DynamoDB  – primary operational store (low-latency reads)
-        • Amazon S3        – data lake / QuickSight SPICE source (Parquet)
+        • Amazon S3        – data lake / QuickSight SPICE source (JSON)
 
 Architecture Flow:
     ingest_handler (async invoke) → sentiment_handler (this)

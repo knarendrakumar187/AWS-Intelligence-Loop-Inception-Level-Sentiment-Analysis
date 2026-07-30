@@ -11,20 +11,20 @@
 
 ---
 
-## 📊 Key Metrics
+## 📊 Design Targets (architecture goals)
 
-| Metric | Value |
-|--------|-------|
-| 🚀 **Throughput** | 10,000+ feedback records / day |
-| ⚡ **API Response Latency (p99)** | < 200 ms |
-| 🎯 **Sentiment Accuracy** | 92%+ (Amazon Comprehend, English) |
-| 🤖 **Manual Analysis Reduction** | ~85% vs. spreadsheet workflow |
-| 🗄️ **DynamoDB Write Latency (p99)** | < 50 ms |
-| 📦 **S3 PUT Latency (p99)** | < 500 ms |
-| 📈 **Dashboard Categories Tracked** | 5 (product, service, delivery, support, general) |
-| ♻️ **Reporting Turnaround** | Days → Minutes (real-time QuickSight) |
-| ✅ **Availability** | 99.9%+ (Lambda + DynamoDB on-demand) |
-| 💀 **Error Rate Target** | < 0.1% |
+| Metric | Target |
+|--------|--------|
+| Throughput | Designed for 10,000+ feedback records / day |
+| API Response Latency (p99) | Target < 200 ms (async ingest pattern) |
+| Sentiment engine | Amazon Comprehend (English) |
+| Manual analysis reduction | Goal: replace spreadsheet review with automated NLP |
+| DynamoDB Write Latency (p99) | Target < 50 ms |
+| S3 PUT Latency (p99) | Target < 500 ms |
+| Dashboard Categories Tracked | 5 (product, service, delivery, support, general) |
+| Reporting | Near real-time via QuickSight + analytics API |
+| Availability | Serverless (Lambda + DynamoDB on-demand) |
+| Error handling | DLQ + CloudWatch alarms |
 
 ---
 
@@ -95,17 +95,19 @@
 
 ```
 aws-sentiment-pipeline/
-├── lambda/
+├── src/
 │   ├── ingest_handler.py       # API Gateway → feedback ingestion (validates + async invoke)
 │   ├── sentiment_handler.py    # Comprehend analysis → DynamoDB + S3 write
-│   └── analytics_handler.py   # Read-only analytics endpoints for QuickSight
+│   └── analytics_handler.py    # Read-only analytics endpoints for dashboards
 │
 ├── infrastructure/
 │   └── template.yaml           # AWS SAM / CloudFormation (all resources defined here)
 │
 ├── tests/
-│   ├── test_ingest_handler.py  # Unit tests: validation, CORS, async invoke
-│   └── test_sentiment_handler.py # Unit tests: Comprehend, DynamoDB, S3
+│   ├── conftest.py
+│   ├── test_ingest_handler.py
+│   ├── test_sentiment_handler.py
+│   └── test_analytics_handler.py
 │
 ├── scripts/
 │   └── run_local_demo.py       # Local demo — no AWS credentials needed
@@ -285,6 +287,23 @@ sam deploy \
    - Line chart — Daily sentiment trend (avg_score over time)
    - Bar chart — Category breakdown (positive vs. negative %)
    - KPI tiles — Total records, Positive Rate, Avg Score
+
+---
+
+## 📈 Resume Bullet Points
+
+```
+• Built a serverless feedback-processing pipeline on AWS (API Gateway, Lambda,
+  Amazon Comprehend, DynamoDB, S3, QuickSight) using an async ingest pattern
+  so the API can acknowledge feedback quickly while NLP runs in the background.
+
+• Implemented AWS SAM (CloudFormation) infrastructure-as-code with least-privilege
+  IAM, SQS dead-letter queue, CloudWatch alarms, DynamoDB GSI by category, and
+  date-partitioned S3 storage for analytics.
+
+• Added unit tests for ingest, sentiment, and analytics handlers, plus a local
+  demo that mocks Comprehend so the pipeline can be demonstrated without live AWS.
+```
 
 ---
 

@@ -16,11 +16,9 @@ No AWS credentials required – all AWS calls are mocked.
 """
 
 import json
-import sys
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from unittest.mock import MagicMock, patch
 
 # ── Sample feedback dataset ───────────────────────────────────────────────────
 SAMPLE_FEEDBACK = [
@@ -56,13 +54,15 @@ GREEN = "\033[92m"
 RED   = "\033[91m"
 CYAN  = "\033[96m"
 RESET = "\033[0m"
-LINE  = "─" * 65
+LINE  = "-" * 65
 
 
-def _mock_detect_sentiment(Text, LanguageCode, _idx=[0]):   # noqa: B006
-    result = MOCK_SENTIMENTS[_idx[0] % len(MOCK_SENTIMENTS)]
-    _idx[0] += 1
-    return result
+def _safe_print(text: str = "") -> None:
+    """Print safely on Windows consoles that cannot encode box-drawing chars."""
+    try:
+        print(text)
+    except UnicodeEncodeError:
+        print(text.encode("ascii", errors="replace").decode("ascii"))
 
 
 def _process_feedback(item: dict, sentiment_resp: dict, phrases_resp: dict) -> dict:
@@ -92,12 +92,12 @@ def _process_feedback(item: dict, sentiment_resp: dict, phrases_resp: dict) -> d
 def _print_record(rec: dict, idx: int) -> None:
     label  = rec["sentiment_label"]
     colour = GREEN if label == "POSITIVE" else (RED if label == "NEGATIVE" else CYAN)
-    print(f"\n  {BOLD}Record #{idx+1}{RESET}")
-    print(f"  Text      : {rec['feedback_text'][:60]}…")
-    print(f"  Category  : {rec['category']}")
-    print(f"  Sentiment : {colour}{label}{RESET}  (score={rec['sentiment_score']:+d})")
-    print(f"  Pos conf  : {rec['confidence_positive']:.2%}")
-    print(f"  Key phrases: {', '.join(rec['key_phrases']) or 'none'}")
+    _safe_print(f"\n  {BOLD}Record #{idx+1}{RESET}")
+    _safe_print(f"  Text      : {rec['feedback_text'][:60]}...")
+    _safe_print(f"  Category  : {rec['category']}")
+    _safe_print(f"  Sentiment : {colour}{label}{RESET}  (score={rec['sentiment_score']:+d})")
+    _safe_print(f"  Pos conf  : {rec['confidence_positive']:.2%}")
+    _safe_print(f"  Key phrases: {', '.join(rec['key_phrases']) or 'none'}")
 
 
 def _print_summary(records: list[dict]) -> None:
@@ -107,16 +107,16 @@ def _print_summary(records: list[dict]) -> None:
     for r in records:
         counts[r["sentiment_label"]] = counts.get(r["sentiment_label"], 0) + 1
 
-    print(f"\n{LINE}")
-    print(f"{BOLD}  SENTIMENT SUMMARY  ({total} records){RESET}")
-    print(LINE)
+    _safe_print(f"\n{LINE}")
+    _safe_print(f"{BOLD}  SENTIMENT SUMMARY  ({total} records){RESET}")
+    _safe_print(LINE)
     for label, count in counts.items():
-        bar = "█" * count
-        print(f"  {label:<10} {bar:<12} {count:>2}  ({count/total*100:.0f}%)")
-    print(f"\n  Avg Sentiment Score : {score_s/total:+.2f}  (range −1 → +1)")
-    print(f"  Positive Rate       : {counts['POSITIVE']/total*100:.0f}%")
-    print(f"  Negative Rate       : {counts['NEGATIVE']/total*100:.0f}%")
-    print(LINE)
+        bar = "#" * count
+        _safe_print(f"  {label:<10} {bar:<12} {count:>2}  ({count/total*100:.0f}%)")
+    _safe_print(f"\n  Avg Sentiment Score : {score_s/total:+.2f}  (range -1 -> +1)")
+    _safe_print(f"  Positive Rate       : {counts['POSITIVE']/total*100:.0f}%")
+    _safe_print(f"  Negative Rate       : {counts['NEGATIVE']/total*100:.0f}%")
+    _safe_print(LINE)
 
     # Category breakdown
     cat_data: dict = {}
@@ -127,22 +127,21 @@ def _print_summary(records: list[dict]) -> None:
         cat_data[c]["total"]     += 1
         cat_data[c]["score_sum"] += r["sentiment_score"]
 
-    print(f"\n{BOLD}  CATEGORY BREAKDOWN{RESET}")
+    _safe_print(f"\n{BOLD}  CATEGORY BREAKDOWN{RESET}")
     for cat, d in sorted(cat_data.items()):
         avg = d["score_sum"] / d["total"]
         colour = GREEN if avg > 0 else (RED if avg < 0 else CYAN)
-        print(f"  {cat:<12} n={d['total']}  avg_score={colour}{avg:+.2f}{RESET}")
-    print(LINE)
+        _safe_print(f"  {cat:<12} n={d['total']}  avg_score={colour}{avg:+.2f}{RESET}")
+    _safe_print(LINE)
 
 
 def main():
-    print(f"\n{LINE}")
-    print(f"{BOLD}  AWS Intelligence Loop – Local Pipeline Demo{RESET}")
-    print(f"  Processing {len(SAMPLE_FEEDBACK)} feedback records (mocked Comprehend)")
-    print(LINE)
+    _safe_print(f"\n{LINE}")
+    _safe_print(f"{BOLD}  AWS Intelligence Loop - Local Pipeline Demo{RESET}")
+    _safe_print(f"  Processing {len(SAMPLE_FEEDBACK)} feedback records (mocked Comprehend)")
+    _safe_print(LINE)
 
     records   = []
-    sent_idx  = [0]
 
     for i, item in enumerate(SAMPLE_FEEDBACK):
         sent_resp   = MOCK_SENTIMENTS[i % len(MOCK_SENTIMENTS)]
@@ -158,8 +157,8 @@ def main():
     with open(out_path, "w", encoding="utf-8") as f:
         json.dump(records, f, indent=2, default=str)
 
-    print(f"\n  ✓ Enriched output saved to: {out_path.relative_to(Path(__file__).parent.parent)}")
-    print(f"  ✓ In production, each record is written to DynamoDB + S3\n")
+    _safe_print(f"\n  [OK] Enriched output saved to: {out_path.relative_to(Path(__file__).parent.parent)}")
+    _safe_print(f"  [OK] In production, each record is written to DynamoDB + S3\n")
 
 
 if __name__ == "__main__":

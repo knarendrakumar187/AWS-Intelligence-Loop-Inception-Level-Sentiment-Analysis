@@ -165,7 +165,7 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       FunctionName:  !Sub "IngestFeedback-${Environment}"
-      CodeUri:       lambda/
+      CodeUri:       src/
       Handler:       ingest_handler.handler
       Role:          !GetAtt LambdaExecutionRole.Arn
       Description:   >
@@ -193,7 +193,7 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       FunctionName:  !Sub "SentimentAnalysis-${Environment}"
-      CodeUri:       lambda/
+      CodeUri:       src/
       Handler:       sentiment_handler.handler
       Role:          !GetAtt LambdaExecutionRole.Arn
       Timeout:       60          # Comprehend + DynamoDB + S3 writes
@@ -210,7 +210,7 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       FunctionName:  !Sub "SentimentAnalytics-${Environment}"
-      CodeUri:       lambda/
+      CodeUri:       src/
       Handler:       analytics_handler.handler
       Role:          !GetAtt LambdaExecutionRole.Arn
       Description:   >

@@ -23,7 +23,7 @@ os.environ["S3_KEY_PREFIX"]       = "feedback"
 os.environ["LANGUAGE_CODE"]       = "en"
 os.environ["AWS_REGION"]          = "us-east-1"
 
-from lambda.sentiment_handler import (   # noqa: E402
+from src.sentiment_handler import (   # noqa: E402
     handler,
     _analyse_sentiment,
     _extract_key_phrases,
@@ -101,7 +101,7 @@ class TestBuildS3Key(unittest.TestCase):
 
 class TestAnalyseSentiment(unittest.TestCase):
 
-    @patch("lambda.sentiment_handler.comprehend_client")
+    @patch("src.sentiment_handler.comprehend_client")
     def test_returns_correct_label(self, mock_comprehend):
         mock_comprehend.detect_sentiment.return_value = COMPREHEND_SENTIMENT_RESPONSE
         result = _analyse_sentiment("Great product!")
@@ -109,7 +109,7 @@ class TestAnalyseSentiment(unittest.TestCase):
         self.assertEqual(result["numeric_score"],  1)
         self.assertAlmostEqual(result["confidence_scores"]["Positive"], 0.9876)
 
-    @patch("lambda.sentiment_handler.comprehend_client")
+    @patch("src.sentiment_handler.comprehend_client")
     def test_negative_sentiment_score(self, mock_comprehend):
         mock_comprehend.detect_sentiment.return_value = {
             "Sentiment":      "NEGATIVE",
@@ -121,7 +121,7 @@ class TestAnalyseSentiment(unittest.TestCase):
 
 class TestExtractKeyPhrases(unittest.TestCase):
 
-    @patch("lambda.sentiment_handler.comprehend_client")
+    @patch("src.sentiment_handler.comprehend_client")
     def test_filters_low_confidence(self, mock_comprehend):
         mock_comprehend.detect_key_phrases.return_value = COMPREHEND_PHRASES_RESPONSE
         phrases = _extract_key_phrases("Some text")
@@ -130,7 +130,7 @@ class TestExtractKeyPhrases(unittest.TestCase):
         self.assertIn("perfect packaging", phrases)
         self.assertNotIn("excellent service", phrases)
 
-    @patch("lambda.sentiment_handler.comprehend_client")
+    @patch("src.sentiment_handler.comprehend_client")
     def test_returns_at_most_ten_phrases(self, mock_comprehend):
         mock_comprehend.detect_key_phrases.return_value = {
             "KeyPhrases": [{"Text": f"phrase {i}", "Score": 0.99} for i in range(20)]
@@ -148,9 +148,9 @@ class TestSentimentHandler(unittest.TestCase):
     def _patch_all(self):
         """Return a dict of started patches."""
         patches = {
-            "comprehend": patch("lambda.sentiment_handler.comprehend_client"),
-            "dynamodb":   patch("lambda.sentiment_handler.dynamodb_resource"),
-            "s3":         patch("lambda.sentiment_handler.s3_client"),
+            "comprehend": patch("src.sentiment_handler.comprehend_client"),
+            "dynamodb":   patch("src.sentiment_handler.dynamodb_resource"),
+            "s3":         patch("src.sentiment_handler.s3_client"),
         }
         mocks = {k: p.start() for k, p in patches.items()}
         for p in patches.values():

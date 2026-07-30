@@ -1,0 +1,42 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+dist/
+build/
+.venv/
+venv/
+.env
+.env.*
+
+# Testing / coverage
+.pytest_cache/
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+
+# AWS SAM / CloudFormation
+.aws-sam/
+samconfig.toml
+
+# IDE / OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+
+# Local demo output & generated docs artifacts
+docs/sample_enriched_output.json
+docs/learn-pdf/*.pdf
+
+# Large local PDFs (keep source, not binaries in git)
+*.pdf
+
+# Secrets – never commit
+*.pem
+credentials.json
+aws-credentials*

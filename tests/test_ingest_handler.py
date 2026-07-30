@@ -19,7 +19,7 @@ from unittest.mock import MagicMock, patch
 os.environ["SENTIMENT_HANDLER_ARN"] = "arn:aws:lambda:us-east-1:123456789012:function:TestSentiment"
 os.environ["AWS_REGION"]            = "us-east-1"
 
-from lambda.ingest_handler import handler, _validate_payload   # noqa: E402
+from src.ingest_handler import handler, _validate_payload   # noqa: E402
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -86,14 +86,14 @@ class TestValidatePayload(unittest.TestCase):
 
 class TestIngestHandler(unittest.TestCase):
 
-    @patch("lambda.ingest_handler.lambda_client")
+    @patch("src.ingest_handler.lambda_client")
     def test_valid_request_returns_202(self, mock_lambda):
         mock_lambda.invoke.return_value = {"StatusCode": 202}
         event    = _make_event()
         response = handler(event, None)
         self.assertEqual(response["statusCode"], 202)
 
-    @patch("lambda.ingest_handler.lambda_client")
+    @patch("src.ingest_handler.lambda_client")
     def test_response_contains_feedback_id(self, mock_lambda):
         mock_lambda.invoke.return_value = {"StatusCode": 202}
         event  = _make_event()
@@ -101,7 +101,7 @@ class TestIngestHandler(unittest.TestCase):
         self.assertIn("feedback_id", body)
         self.assertTrue(len(body["feedback_id"]) > 0)
 
-    @patch("lambda.ingest_handler.lambda_client")
+    @patch("src.ingest_handler.lambda_client")
     def test_sentiment_handler_invoked_async(self, mock_lambda):
         mock_lambda.invoke.return_value = {"StatusCode": 202}
         event = _make_event()
@@ -129,7 +129,7 @@ class TestIngestHandler(unittest.TestCase):
         response = handler(event, None)
         self.assertEqual(response["statusCode"], 200)
 
-    @patch("lambda.ingest_handler.lambda_client")
+    @patch("src.ingest_handler.lambda_client")
     def test_downstream_failure_does_not_break_202(self, mock_lambda):
         """Ingestion must succeed even if async invocation of sentiment handler fails."""
         mock_lambda.invoke.side_effect = Exception("Connection timeout")
